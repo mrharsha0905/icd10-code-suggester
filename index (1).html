@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ICD-10 Code Suggester</title>
+<meta name="claude:search" content="A small web tool where you paste a clinical note and it suggests likely ICD-10-CM diagnosis codes. It matches medical terms against a built-in list of common codes and skips terms that are negated. Looks like a clean single-page medical coding helper. Also called a medical coding assistant.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#f2f6f6;--surface:#ffffff;--ink:#14262b;--muted:#53686d;--line:#d3dedf;--accent:#0f766e;--accent-ink:#ffffff;--hit:#d7f0ec;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1a1c;--surface:#152427;--ink:#e6f0f0;--muted:#9fb4b7;--line:#274044;--accent:#4fd1c5;--accent-ink:#06302c;--hit:#1b4a47;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1a1c;--surface:#152427;--ink:#e6f0f0;--muted:#9fb4b7;--line:#274044;--accent:#4fd1c5;--accent-ink:#06302c;--hit:#1b4a47;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.55}
+main{max-width:860px;margin:0 auto;padding:40px 20px 64px}
+h1{font-size:clamp(1.8rem,4vw,2.5rem);line-height:1.15;margin:0 0 10px;font-weight:600;letter-spacing:-.01em}
+.lead{color:var(--muted);max-width:60ch;margin:0 0 28px}
+label{font-weight:500;display:block;margin-bottom:8px}
+textarea{width:100%;min-height:170px;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;resize:vertical}
+textarea:focus,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0 30px}
+button{font:inherit;font-weight:500;padding:10px 18px;border-radius:8px;border:1px solid var(--accent);cursor:pointer}
+.primary{background:var(--accent);color:var(--accent-ink)}
+.ghost{background:transparent;color:var(--accent)}
+h2{font-size:1.15rem;margin:0 0 12px}
+.res{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:10px;display:grid;grid-template-columns:96px 1fr;gap:6px 16px}
+.code{font-size:1.2rem;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+.desc{font-weight:500}
+.why{grid-column:2;color:var(--muted);font-size:.92rem}
+mark{background:var(--hit);color:var(--ink);padding:0 3px;border-radius:3px}
+.empty{color:var(--muted)}
+.note{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem;max-width:70ch}
+@media (max-width:520px){.res{grid-template-columns:1fr}.why{grid-column:1}}
+</style>
+</head>
+<body>
+<main>
+<h1>ICD-10 Code Suggester</h1>
+<p class="lead">Paste a clinical note. The tool finds diagnosis terms in it, skips ones the note rules out (like “no chest pain”), and lists matching ICD-10-CM codes.</p>
+<label for="note">Clinical note</label>
+<textarea id="note" placeholder="Example: 72-year-old patient with type 2 diabetes and hypertension, on insulin. Denies fever."></textarea>
+<div class="row">
+<button class="primary" id="go">Suggest codes</button>
+<button class="ghost" id="sample">Load sample note</button>
+<button class="ghost" id="clear">Clear</button>
+</div>
+<h2>Suggested codes</h2>
+<div id="out" aria-live="polite"><p class="empty">Paste a note and select Suggest codes.</p></div>
+<p class="note">This is a learning project that covers about 40 common codes using keyword matching. It does not read context the way a trained coder does. Always confirm codes in the official ICD-10-CM code book before using them for records or billing.</p>
+</main>
+<script>
+var CODES=[
+["E11.9","Type 2 diabetes mellitus without complications",["type 2 diabetes","t2dm","diabetes mellitus","diabetes"]],
+["Z79.4","Long-term (current) use of insulin",["on insulin","insulin therapy","insulin-dependent"]],
+["I10","Essential (primary) hypertension",["hypertension","high blood pressure","htn"]],
+["I50.9","Heart failure, unspecified",["heart failure","chf","congestive heart failure"]],
+["I48.91","Unspecified atrial fibrillation",["atrial fibrillation","afib","a-fib"]],
+["I25.10","Atherosclerotic heart disease of native coronary artery without angina",["coronary artery disease","cad"]],
+["I63.9","Cerebral infarction, unspecified",["stroke","cerebral infarction","cva"]],
+["E78.5","Hyperlipidemia, unspecified",["hyperlipidemia","high cholesterol","dyslipidemia"]],
+["E66.9","Obesity, unspecified",["obesity","obese"]],
+["E03.9","Hypothyroidism, unspecified",["hypothyroidism","low thyroid"]],
+["J44.9","Chronic obstructive pulmonary disease, unspecified",["copd","chronic obstructive pulmonary","emphysema","chronic bronchitis"]],
+["J45.909","Unspecified asthma, uncomplicated",["asthma"]],
+["J18.9","Pneumonia, unspecified organism",["pneumonia"]],
+["N18.9","Chronic kidney disease, unspecified",["chronic kidney disease","ckd","renal insufficiency"]],
+["N39.0","Urinary tract infection, site not specified",["urinary tract infection","uti"]],
+["K21.9","Gastro-esophageal reflux disease without esophagitis",["gerd","acid reflux","reflux"]],
+["D64.9","Anemia, unspecified",["anemia","anaemia"]],
+["F32.9","Major depressive disorder, single episode, unspecified",["depression","depressed mood","major depressive"]],
+["F41.9","Anxiety disorder, unspecified",["anxiety","anxious"]],
+["F03.90","Unspecified dementia without behavioral disturbance",["dementia","memory loss","cognitive decline"]],
+["G30.9","Alzheimer's disease, unspecified",["alzheimer"]],
+["M19.90","Unspecified osteoarthritis, unspecified site",["osteoarthritis","arthritis"]],
+["M54.50","Low back pain, unspecified",["low back pain","lower back pain","back pain"]],
+["M62.81","Muscle weakness (generalized)",["muscle weakness","generalized weakness","weakness"]],
+["R26.2","Difficulty in walking, not elsewhere classified",["difficulty walking","difficulty in walking","unsteady gait","trouble walking"]],
+["Z91.81","History of falling",["history of falls","history of falling","recent fall","falls"]],
+["L89.159","Pressure ulcer of sacral region, unspecified stage",["pressure ulcer","pressure sore","bedsore","decubitus"]],
+["R13.10","Dysphagia, unspecified",["dysphagia","difficulty swallowing","trouble swallowing"]],
+["G89.29","Other chronic pain",["chronic pain"]],
+["R50.9","Fever, unspecified",["fever","febrile"]],
+["R05.9","Cough, unspecified",["cough"]],
+["R51.9","Headache, unspecified",["headache"]],
+["R06.02","Shortness of breath",["shortness of breath","sob","dyspnea"]],
+["R07.9","Chest pain, unspecified",["chest pain"]],
+["R11.2","Nausea with vomiting, unspecified",["nausea and vomiting","nausea with vomiting"]],
+["R42","Dizziness and giddiness",["dizziness","dizzy","vertigo"]],
+["R53.83","Other fatigue",["fatigue","tiredness"]],
+["G47.00","Insomnia, unspecified",["insomnia","trouble sleeping"]],
+["I69.30","Unspecified sequelae of cerebral infarction",["sequelae of stroke","post-stroke","after stroke"]],
+["Z74.1","Need for assistance with personal care",["needs help with bathing","assistance with personal care","needs assistance with adls"]]
+];
+var NEG=/(?:\bno\b|\bdenies\b|\bdenied\b|\bwithout\b|\bnegative for\b|\bruled out\b|\bnot\b)\W+(?:\w+\W+){0,2}$/;
+function esc(s){return s.replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function find(text){
+  var t=text.toLowerCase(), found=[];
+  CODES.forEach(function(c){
+    var hits=[];
+    c[2].forEach(function(k){
+      var re=new RegExp("\\b"+k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b","g"),m;
+      while((m=re.exec(t))){
+        var before=t.slice(Math.max(0,m.index-40),m.index);
+        before=before.split(/[.;\n]/).pop();
+        if(!NEG.test(before)&&hits.indexOf(k)<0)hits.push(k);
+      }
+    });
+    if(hits.length)found.push({code:c[0],desc:c[1],hits:hits});
+  });
+  return found.sort(function(a,b){return b.hits.length-a.hits.length});
+}
+function run(){
+  var text=document.getElementById("note").value.trim(),out=document.getElementById("out");
+  if(!text){out.innerHTML='<p class="empty">The note is empty. Paste some text first.</p>';return}
+  var r=find(text);
+  if(!r.length){out.innerHTML='<p class="empty">No known diagnosis terms found. Try fuller wording, such as “type 2 diabetes” instead of an abbreviation you made up.</p>';return}
+  out.innerHTML=r.map(function(x){
+    return '<div class="res"><div class="code">'+esc(x.code)+'</div><div class="desc">'+esc(x.desc)+'</div><div class="why">Matched: '+x.hits.map(function(h){return "<mark>"+esc(h)+"</mark>"}).join(" ")+'</div></div>';
+  }).join("");
+}
+document.getElementById("go").onclick=run;
+document.getElementById("clear").onclick=function(){document.getElementById("note").value="";document.getElementById("out").innerHTML='<p class="empty">Paste a note and select Suggest codes.</p>'};
+document.getElementById("sample").onclick=function(){
+  document.getElementById("note").value="78-year-old patient referred for home health. History of type 2 diabetes on insulin, hypertension, and congestive heart failure. Reports generalized weakness and difficulty walking after a recent fall. Denies chest pain and fever. Pressure ulcer noted on sacrum.";
+  run();
+};
+</script>
+</body>
+</html>
